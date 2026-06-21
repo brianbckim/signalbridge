@@ -1,0 +1,32 @@
+{
+  "uid": "signalbridge-overview",
+  "title": "SignalBridge Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "HTTP Requests",
+      "targets": [{ "expr": "sum(rate(http_requests_total[5m]))" }],
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 }
+    },
+    {
+      "type": "stat",
+      "title": "Created Notifications",
+      "targets": [{ "expr": "sum(notifications_created_total)" }],
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 }
+    },
+    {
+      "type": "stat",
+      "title": "Webhook Failures",
+      "targets": [{ "expr": "sum(webhook_delivery_failures_total)" }],
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 }
+    },
+    {
+      "type": "stat",
+      "title": "Outbox Pending",
+      "targets": [{ "expr": "sum(outbox_pending_total)" }],
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 }
+    }
+  ]
+}

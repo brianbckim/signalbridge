@@ -1,0 +1,21 @@
+export const redactionPaths = [
+  "req.headers.authorization",
+  "req.headers.cookie",
+  "password",
+  "password_hash",
+  "api_key",
+  "authorization",
+  "cookie",
+  "key_hash",
+  "raw_key",
+  "secret",
+  "secret_encrypted",
+  "recipient_encrypted",
+  "email",
+  "to",
+  "recipient",
+  "rendered_body",
+  "*.email",
+  "*.to",
+  "*.recipient"
+];

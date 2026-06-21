@@ -1,0 +1,24 @@
+stateDiagram-v2
+  [*] --> accepted: API accepts request
+  accepted --> queued: not suppressed
+  accepted --> suppressed: recipient suppressed
+
+  queued --> sending: delivery worker starts attempt
+  queued --> canceled: dashboard/API cancel
+  sending --> sent: provider accepts
+  sending --> delivered: provider delivers immediately
+  sent --> delivered: provider delivered callback
+
+  sending --> retry_scheduled: transient failure / timeout
+  retry_scheduled --> queued: retry due / reaper
+  retry_scheduled --> dead_lettered: retry budget exhausted
+
+  sending --> failed: permanent provider failure
+  sending --> dead_lettered: retry budget exhausted
+  sent --> failed: bounce callback
+
+  delivered --> [*]
+  failed --> [*]
+  suppressed --> [*]
+  dead_lettered --> [*]
+  canceled --> [*]

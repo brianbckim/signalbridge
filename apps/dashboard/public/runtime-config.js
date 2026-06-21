@@ -1,0 +1,1 @@
+window.__SIGNALBRIDGE_CONFIG__ = window.__SIGNALBRIDGE_CONFIG__ || {};

@@ -1,0 +1,15 @@
+FROM node:20-bookworm-slim AS build
+WORKDIR /app
+RUN corepack enable && apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 make g++ && rm -rf /var/lib/apt/lists/*
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml turbo.json tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/dashboard ./apps/dashboard
+COPY prisma ./prisma
+RUN pnpm install --frozen-lockfile
+RUN pnpm --filter @signalbridge/dashboard build
+
+FROM nginx:1.27-alpine
+COPY apps/dashboard/nginx.conf /etc/nginx/conf.d/default.conf
+COPY apps/dashboard/docker-entrypoint.sh /docker-entrypoint.d/40-signalbridge-runtime-config.sh
+COPY --from=build /app/apps/dashboard/dist /usr/share/nginx/html
+EXPOSE 5173

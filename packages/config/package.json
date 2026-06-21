@@ -1,0 +1,14 @@
+{
+  "name": "@signalbridge/config",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/env.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  }
+}

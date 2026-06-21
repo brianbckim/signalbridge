@@ -1,0 +1,17 @@
+flowchart LR
+  Event["Notification Event\nnotification.delivered"] --> Match["Active endpoint\nsubscription match"]
+  Match --> DeliveryRow["Webhook Delivery Row\nstatus=pending"]
+  DeliveryRow --> Outbox["Outbox Event\nwebhook.delivery_requested"]
+  Outbox --> Queue["BullMQ webhook queue"]
+  Queue --> Worker["Webhook Worker"]
+  Worker --> Signer["Timestamp + HMAC signer"]
+  Signer --> Request["Signed HTTP POST"]
+  Request --> Receiver["Customer / demo receiver"]
+
+  Receiver -->|"2xx"| Success["status=succeeded"]
+  Receiver -->|"timeout / 5xx"| Retry["status=retry_scheduled\nnext_retry_at set"]
+  Retry --> Reaper["Reaper sees due retry"]
+  Reaper --> Queue
+
+  Operator["Dashboard replay button"] --> Replay["manual replay outbox event"]
+  Replay --> Queue

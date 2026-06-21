@@ -1,0 +1,12 @@
+FROM node:20-bookworm-slim AS base
+WORKDIR /app
+RUN corepack enable && apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates python3 make g++ && rm -rf /var/lib/apt/lists/*
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml turbo.json tsconfig.base.json tsconfig.scripts.json ./
+COPY packages ./packages
+COPY apps/api ./apps/api
+COPY prisma ./prisma
+COPY scripts ./scripts
+RUN pnpm install --frozen-lockfile
+RUN pnpm db:generate
+EXPOSE 3000
+CMD ["pnpm", "--filter", "@signalbridge/api", "start"]

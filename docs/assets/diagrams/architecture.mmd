@@ -1,0 +1,22 @@
+flowchart LR
+  Client["Developer Client / SDK"] -->|"POST /v1/messages\nIdempotency-Key"| API["Fastify API"]
+  Dashboard["React Operations Dashboard"] -->|"cookie session / RBAC"| API
+
+  API -->|"API keys, scopes,\nrate limits"| Redis[("Redis")]
+  API -->|"transactional write"| Postgres[("PostgreSQL")]
+  Postgres --> Events["Append-only\nNotification Events"]
+  Postgres --> Outbox["Transactional Outbox"]
+
+  Outbox --> Publisher["Outbox Publisher"]
+  Publisher --> BullMQ["Redis / BullMQ Queues"]
+  BullMQ --> Delivery["Delivery Worker"]
+  Delivery --> Provider["Provider Simulator"]
+  Provider -->|"signed provider callback"| API
+
+  BullMQ --> WebhookWorker["Webhook Worker"]
+  WebhookWorker -->|"signed HMAC request"| Receiver["Webhook Receiver Demo"]
+
+  Reaper["Reaper Worker"] -->|"due retries,\nstuck sending,\nwebhook retries"| Postgres
+  API -->|"exposes /metrics"| Prometheus["Prometheus"]
+  Provider -->|"exposes /metrics"| Prometheus
+  Prometheus --> Grafana["Grafana"]

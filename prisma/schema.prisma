@@ -1,0 +1,441 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspacePlan {
+  free
+  pro
+  enterprise
+}
+
+enum WorkspaceRole {
+  owner
+  admin
+  developer
+  viewer
+}
+
+enum ApiKeyStatus {
+  active
+  revoked
+  expired
+}
+
+enum Channel {
+  email
+}
+
+enum TemplateStatus {
+  active
+  archived
+}
+
+enum NotificationStatus {
+  accepted
+  queued
+  sending
+  sent
+  delivered
+  retry_scheduled
+  failed
+  suppressed
+  dead_lettered
+  canceled
+}
+
+enum DeliveryAttemptStatus {
+  started
+  succeeded
+  failed
+  retry_scheduled
+  dead_lettered
+}
+
+enum ProviderErrorClass {
+  transient
+  permanent
+  rate_limited
+  timeout
+  unknown
+}
+
+enum IdempotencyStatus {
+  processing
+  completed
+  failed
+}
+
+enum OutboxStatus {
+  pending
+  published
+  failed
+}
+
+enum WebhookEndpointStatus {
+  active
+  disabled
+}
+
+enum WebhookDeliveryStatus {
+  pending
+  sending
+  succeeded
+  retry_scheduled
+  failed
+}
+
+enum WebhookAttemptStatus {
+  started
+  succeeded
+  failed
+}
+
+enum SuppressionReason {
+  manual
+  bounce
+  complaint
+  unsubscribe
+}
+
+enum ActorType {
+  user
+  api_key
+  system
+}
+
+model User {
+  id            String            @id
+  email         String            @unique
+  password_hash String
+  name          String
+  created_at    DateTime          @default(now())
+  updated_at    DateTime          @updatedAt
+  memberships   WorkspaceMember[]
+  api_keys      ApiKey[]          @relation("ApiKeyCreator")
+
+  @@map("users")
+}
+
+model Workspace {
+  id          String              @id
+  name        String
+  slug        String              @unique
+  plan        WorkspacePlan       @default(free)
+  created_at  DateTime            @default(now())
+  updated_at  DateTime            @updatedAt
+  members     WorkspaceMember[]
+  api_keys    ApiKey[]
+  templates   Template[]
+  messages    Notification[]
+  events      NotificationEvent[]
+  attempts    DeliveryAttempt[]
+  idempotency IdempotencyKey[]
+  outbox      OutboxEvent[]
+  webhooks    WebhookEndpoint[]
+  deliveries  WebhookDelivery[]
+  suppressions Suppression[]
+  audit_logs  AuditLog[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id           String        @id
+  workspace_id String
+  user_id      String
+  role         WorkspaceRole
+  created_at   DateTime      @default(now())
+  workspace    Workspace     @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([workspace_id, user_id])
+  @@index([user_id])
+  @@map("workspace_members")
+}
+
+model ApiKey {
+  id           String       @id
+  workspace_id String
+  name         String
+  key_prefix   String       @unique
+  key_hash     String
+  scopes       Json
+  status       ApiKeyStatus @default(active)
+  created_by   String?
+  last_used_at DateTime?
+  expires_at   DateTime?
+  revoked_at   DateTime?
+  created_at   DateTime     @default(now())
+  updated_at   DateTime     @updatedAt
+  workspace    Workspace    @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  creator      User?        @relation("ApiKeyCreator", fields: [created_by], references: [id])
+
+  @@index([workspace_id, status])
+  @@map("api_keys")
+}
+
+model Template {
+  id               String         @id
+  workspace_id     String
+  name             String
+  channel          Channel        @default(email)
+  subject_template String
+  body_template    String
+  status           TemplateStatus @default(active)
+  version          Int            @default(1)
+  created_at       DateTime       @default(now())
+  updated_at       DateTime       @updatedAt
+  workspace        Workspace      @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  notifications    Notification[]
+
+  @@unique([workspace_id, name, version])
+  @@index([workspace_id, status])
+  @@map("templates")
+}
+
+model Notification {
+  id                  String                @id
+  workspace_id        String
+  channel             Channel               @default(email)
+  recipient_encrypted String
+  recipient_hash      String
+  recipient_masked    String
+  template_id         String?
+  template_version    Int?
+  rendered_subject    String
+  rendered_body       String
+  metadata_json       Json                  @default("{}")
+  status              NotificationStatus
+  status_reason       String?
+  priority            Int                   @default(0)
+  idempotency_key_id  String?
+  provider            String?
+  provider_message_id String?
+  attempt_count       Int                   @default(0)
+  next_retry_at       DateTime?
+  created_at          DateTime              @default(now())
+  updated_at          DateTime              @updatedAt
+  first_sent_at       DateTime?
+  delivered_at        DateTime?
+  failed_at           DateTime?
+  workspace           Workspace             @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  template            Template?             @relation(fields: [template_id], references: [id])
+  idempotency_key     IdempotencyKey?        @relation(fields: [idempotency_key_id], references: [id])
+  events              NotificationEvent[]
+  delivery_attempts   DeliveryAttempt[]
+  provider_events     ProviderEvent[]
+
+  @@index([workspace_id, status, created_at])
+  @@index([workspace_id, recipient_hash])
+  @@index([provider_message_id])
+  @@map("notifications")
+}
+
+model NotificationEvent {
+  id              String              @id
+  workspace_id    String
+  notification_id String
+  type            String
+  sequence        Int
+  payload_json    Json                @default("{}")
+  created_at      DateTime            @default(now())
+  workspace       Workspace           @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  notification    Notification        @relation(fields: [notification_id], references: [id], onDelete: Cascade)
+  webhook_deliveries WebhookDelivery[]
+
+  @@unique([notification_id, sequence])
+  @@index([workspace_id, type, created_at])
+  @@map("notification_events")
+}
+
+model DeliveryAttempt {
+  id                   String                 @id
+  workspace_id          String
+  notification_id       String
+  attempt_number        Int
+  provider              String
+  provider_request_id   String?
+  provider_message_id   String?
+  status                DeliveryAttemptStatus
+  error_class           ProviderErrorClass?
+  error_code            String?
+  error_message         String?
+  started_at            DateTime
+  completed_at          DateTime?
+  next_retry_at         DateTime?
+  created_at            DateTime               @default(now())
+  workspace             Workspace              @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  notification          Notification           @relation(fields: [notification_id], references: [id], onDelete: Cascade)
+
+  @@unique([notification_id, attempt_number])
+  @@index([workspace_id, status, created_at])
+  @@map("delivery_attempts")
+}
+
+model IdempotencyKey {
+  id                 String              @id
+  workspace_id       String
+  key                String
+  method             String
+  path               String
+  request_hash       String
+  response_status    Int?
+  response_body_json Json?
+  resource_type      String?
+  resource_id        String?
+  status             IdempotencyStatus
+  locked_until       DateTime?
+  expires_at         DateTime
+  created_at         DateTime            @default(now())
+  updated_at         DateTime            @updatedAt
+  workspace          Workspace           @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  notifications      Notification[]
+
+  @@unique([workspace_id, method, path, key])
+  @@index([expires_at])
+  @@map("idempotency_keys")
+}
+
+model OutboxEvent {
+  id             String       @id
+  workspace_id   String
+  aggregate_type String
+  aggregate_id   String
+  event_type     String
+  payload_json   Json
+  queue_name     String
+  status         OutboxStatus @default(pending)
+  attempts       Int          @default(0)
+  locked_until   DateTime?
+  published_at   DateTime?
+  created_at     DateTime     @default(now())
+  updated_at     DateTime     @updatedAt
+  workspace      Workspace    @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+
+  @@index([status, created_at])
+  @@index([queue_name, status])
+  @@map("outbox_events")
+}
+
+model WebhookEndpoint {
+  id                String                @id
+  workspace_id      String
+  url               String
+  description       String?
+  subscribed_events Json
+  secret_encrypted  String
+  secret_last_four  String
+  status            WebhookEndpointStatus @default(active)
+  created_at        DateTime              @default(now())
+  updated_at        DateTime              @updatedAt
+  workspace         Workspace             @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  deliveries        WebhookDelivery[]
+
+  @@index([workspace_id, status])
+  @@map("webhook_endpoints")
+}
+
+model WebhookDelivery {
+  id                       String                @id
+  workspace_id             String
+  webhook_endpoint_id      String
+  notification_event_id    String
+  event_type               String
+  payload_json             Json
+  status                   WebhookDeliveryStatus @default(pending)
+  attempt_count            Int                   @default(0)
+  next_retry_at            DateTime?
+  last_http_status         Int?
+  last_error               String?
+  response_excerpt         String?
+  created_at               DateTime              @default(now())
+  updated_at               DateTime              @updatedAt
+  workspace                Workspace             @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  endpoint                 WebhookEndpoint       @relation(fields: [webhook_endpoint_id], references: [id], onDelete: Cascade)
+  notification_event       NotificationEvent     @relation(fields: [notification_event_id], references: [id], onDelete: Cascade)
+  attempts                 WebhookDeliveryAttempt[]
+
+  @@index([workspace_id, status, created_at])
+  @@index([next_retry_at])
+  @@map("webhook_deliveries")
+}
+
+model WebhookDeliveryAttempt {
+  id                    String               @id
+  webhook_delivery_id   String
+  attempt_number        Int
+  status                WebhookAttemptStatus
+  http_status           Int?
+  error_message         String?
+  response_excerpt      String?
+  started_at            DateTime
+  completed_at          DateTime?
+  delivery              WebhookDelivery      @relation(fields: [webhook_delivery_id], references: [id], onDelete: Cascade)
+
+  @@unique([webhook_delivery_id, attempt_number])
+  @@map("webhook_delivery_attempts")
+}
+
+model Suppression {
+  id           String            @id
+  workspace_id String
+  channel      Channel           @default(email)
+  address_hash String
+  reason       SuppressionReason
+  source       String
+  created_at   DateTime          @default(now())
+  workspace    Workspace         @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+
+  @@unique([workspace_id, channel, address_hash])
+  @@map("suppressions")
+}
+
+model AuditLog {
+  id            String     @id
+  workspace_id  String
+  actor_type    ActorType
+  actor_id      String?
+  action        String
+  target_type   String?
+  target_id     String?
+  ip_address    String?
+  user_agent    String?
+  metadata_json Json       @default("{}")
+  created_at    DateTime   @default(now())
+  workspace     Workspace  @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+
+  @@index([workspace_id, created_at])
+  @@map("audit_logs")
+}
+
+model ProviderEvent {
+  id                  String        @id
+  provider            String
+  provider_event_id   String
+  provider_message_id String
+  notification_id     String?
+  event_type          String
+  payload_json        Json          @default("{}")
+  received_at         DateTime      @default(now())
+  notification        Notification? @relation(fields: [notification_id], references: [id], onDelete: SetNull)
+
+  @@unique([provider, provider_event_id])
+  @@index([provider_message_id])
+  @@map("provider_events")
+}
+
+model WorkerHeartbeat {
+  id            String   @id
+  service_name  String
+  instance_id   String
+  last_seen_at  DateTime
+  metadata_json Json     @default("{}")
+
+  @@unique([service_name, instance_id])
+  @@map("worker_heartbeats")
+}

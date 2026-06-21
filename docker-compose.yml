@@ -1,0 +1,193 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: signalbridge
+      POSTGRES_PASSWORD: signalbridge
+      POSTGRES_DB: signalbridge
+    ports:
+      - "127.0.0.1:${POSTGRES_PUBLISHED_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signalbridge -d signalbridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${REDIS_PUBLISHED_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["pnpm", "db:migrate"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://signalbridge:signalbridge@postgres:5432/signalbridge?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://signalbridge:signalbridge@postgres:5432/signalbridge?schema=public
+      REDIS_URL: redis://redis:6379
+      API_BASE_URL: http://api:3000
+      DASHBOARD_URL: ${DASHBOARD_PUBLIC_URL:-http://localhost:5173}
+      PROVIDER_SIMULATOR_URL: http://provider-simulator:4000
+      WEBHOOK_RECEIVER_URL: http://webhook-receiver-demo:4100/webhooks/signalbridge
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${API_PUBLISHED_PORT:-3000}:3000"
+
+  worker-outbox:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["pnpm", "--filter", "@signalbridge/worker-outbox", "start"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://signalbridge:signalbridge@postgres:5432/signalbridge?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker-delivery:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["pnpm", "--filter", "@signalbridge/worker-delivery", "start"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://signalbridge:signalbridge@postgres:5432/signalbridge?schema=public
+      REDIS_URL: redis://redis:6379
+      API_BASE_URL: http://api:3000
+      PROVIDER_SIMULATOR_URL: http://provider-simulator:4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+
+  worker-webhooks:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["pnpm", "--filter", "@signalbridge/worker-webhooks", "start"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://signalbridge:signalbridge@postgres:5432/signalbridge?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker-reaper:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["pnpm", "--filter", "@signalbridge/worker-reaper", "start"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://signalbridge:signalbridge@postgres:5432/signalbridge?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  provider-simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["pnpm", "--filter", "@signalbridge/provider-simulator", "start"]
+    env_file: .env
+    environment:
+      PROVIDER_PORT: 4000
+    ports:
+      - "127.0.0.1:${PROVIDER_PUBLISHED_PORT:-4000}:4000"
+
+  webhook-receiver-demo:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command:
+      ["pnpm", "--filter", "@signalbridge/webhook-receiver-demo", "start"]
+    env_file: .env
+    environment:
+      WEBHOOK_RECEIVER_PORT: 4100
+    ports:
+      - "127.0.0.1:${WEBHOOK_RECEIVER_PUBLISHED_PORT:-4100}:4100"
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    environment:
+      VITE_API_BASE_URL: ${API_PUBLIC_BASE_URL:-http://localhost:3000}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PUBLISHED_PORT:-5173}:5173"
+    depends_on:
+      - api
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173 >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PUBLISHED_PORT:-9090}:9090"
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: signalbridge
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PUBLISHED_PORT:-3001}:3000"
+
+volumes:
+  postgres_data:

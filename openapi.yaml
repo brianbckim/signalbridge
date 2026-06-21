@@ -1,0 +1,392 @@
+openapi: 3.0.3
+info:
+  title: SignalBridge API
+  version: 0.1.0
+servers:
+  - url: http://localhost:3000
+security:
+  - ApiKeyBearer: []
+components:
+  securitySchemes:
+    ApiKeyBearer:
+      type: http
+      scheme: bearer
+    DashboardCookie:
+      type: apiKey
+      in: cookie
+      name: sb_session
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            request_id: { type: string }
+            docs_url: { type: string }
+            details: { type: object }
+    CreateMessage:
+      type: object
+      required: [channel, to, template_id]
+      properties:
+        channel: { type: string, enum: [email] }
+        to: { type: string, format: email }
+        template_id: { type: string }
+        template_data: { type: object }
+        metadata: { type: object }
+    Message:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string }
+        channel: { type: string }
+        recipient: { type: string }
+        template_id: { type: string }
+paths:
+  /healthz:
+    get:
+      security: []
+      responses:
+        "200": { description: OK }
+  /readyz:
+    get:
+      security: []
+      responses:
+        "200": { description: Ready }
+  /metrics:
+    get:
+      security: []
+      responses:
+        "200": { description: Prometheus metrics }
+  /auth/login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200": { description: Logged in }
+  /auth/register:
+    post:
+      security: []
+      responses:
+        "200": { description: Registered and logged in }
+        "409": { description: Email already exists }
+  /auth/logout:
+    post:
+      security:
+        - DashboardCookie: []
+      responses:
+        "200": { description: Logged out }
+  /auth/me:
+    get:
+      security:
+        - DashboardCookie: []
+      responses:
+        "200": { description: Current user }
+  /v1/messages:
+    post:
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateMessage" }
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "409": { description: Idempotency conflict }
+        "429": { description: Rate limited }
+    get:
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer }
+      responses:
+        "200": { description: Messages }
+  /v1/messages/{message_id}:
+    get:
+      parameters:
+        - in: path
+          name: message_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Message detail }
+  /v1/messages/{message_id}/events:
+    get:
+      parameters:
+        - in: path
+          name: message_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Event log }
+  /v1/messages/{message_id}/events/stream:
+    get:
+      parameters:
+        - in: path
+          name: message_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: SSE stream }
+  /v1/messages/{message_id}/cancel:
+    post:
+      parameters:
+        - in: path
+          name: message_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Canceled }
+  /v1/templates:
+    get:
+      responses:
+        "200": { description: Templates }
+    post:
+      responses:
+        "200": { description: Created template }
+  /v1/templates/{template_id}:
+    get:
+      parameters:
+        - in: path
+          name: template_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Template detail }
+    patch:
+      description: Creates a new immutable version and archives the previous active version.
+      parameters:
+        - in: path
+          name: template_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: New template version }
+    delete:
+      parameters:
+        - in: path
+          name: template_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Archived template }
+  /v1/templates/{template_id}/preview:
+    post:
+      parameters:
+        - in: path
+          name: template_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Preview }
+  /v1/api-keys:
+    get:
+      security:
+        - DashboardCookie: []
+      responses:
+        "200": { description: API keys }
+    post:
+      security:
+        - DashboardCookie: []
+      responses:
+        "200": { description: Created key with raw_key }
+  /v1/api-keys/{id}:
+    delete:
+      security:
+        - DashboardCookie: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Revoked key }
+  /v1/api-keys/{id}/rotate:
+    post:
+      security:
+        - DashboardCookie: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Rotated key with raw_key }
+  /v1/webhook-endpoints:
+    get:
+      responses:
+        "200": { description: Webhook endpoints }
+    post:
+      responses:
+        "200": { description: Created endpoint with secret }
+  /v1/webhook-endpoints/{id}:
+    get:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Webhook endpoint detail }
+    patch:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated endpoint }
+    delete:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Disabled endpoint }
+  /v1/webhook-endpoints/{id}/test:
+    post:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Test webhook sent }
+        "409": { description: Endpoint is disabled }
+  /v1/webhook-deliveries:
+    get:
+      responses:
+        "200": { description: Webhook deliveries }
+  /v1/webhook-deliveries/{id}:
+    get:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Webhook delivery detail with attempts }
+  /v1/webhook-deliveries/{id}/replay:
+    post:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Replay queued }
+        "409": { description: Delivery is not replayable or endpoint is disabled }
+  /v1/suppressions:
+    get:
+      responses:
+        "200": { description: Suppressions }
+    post:
+      responses:
+        "200": { description: Created suppression }
+  /v1/suppressions/{id}:
+    delete:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Deleted suppression }
+  /v1/workspaces/current:
+    get:
+      responses:
+        "200": { description: Current workspace }
+  /v1/members:
+    get:
+      security:
+        - DashboardCookie: []
+      responses:
+        "200": { description: Workspace members }
+    post:
+      security:
+        - DashboardCookie: []
+      responses:
+        "200": { description: Member upserted }
+  /v1/members/{id}:
+    patch:
+      security:
+        - DashboardCookie: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Member role updated }
+    delete:
+      security:
+        - DashboardCookie: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Member removed }
+  /v1/usage/summary:
+    get:
+      responses:
+        "200": { description: Usage summary }
+  /v1/usage/timeseries:
+    get:
+      responses:
+        "200": { description: Usage timeseries }
+  /v1/operations/health:
+    get:
+      responses:
+        "200": { description: Operations health }
+  /v1/operations/queues:
+    get:
+      responses:
+        "200": { description: Queue and outbox activity }
+  /v1/operations/workers:
+    get:
+      responses:
+        "200": { description: Active worker heartbeats }
+  /v1/operations/dead-letters:
+    get:
+      responses:
+        "200": { description: Dead-lettered messages }
+  /internal/provider-callbacks/simulator:
+    post:
+      security: []
+      parameters:
+        - in: header
+          name: SignalBridge-Provider-Timestamp
+          required: true
+          schema: { type: string }
+        - in: header
+          name: SignalBridge-Provider-Signature
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Provider callback accepted }
+        "401": { description: Missing or invalid provider callback signature }
